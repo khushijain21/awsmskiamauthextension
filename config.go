@@ -1,17 +1,14 @@
-package main
+package awsmskiamauth
 
-import "github.com/DataDog/viper"
+import "errors"
 
 type Config struct {
-	Port string `mapstructure:"PORT"`
+	Region string `mapstructure:"region"`
 }
 
-func LoadConfig() (*Config, error) {
-	cfg := &Config{}
-
-	viper.SetConfigName("config")
-	viper.SetConfigType("yaml")
-	viper.AddConfigPath(".")
-
-	return cfg, nil
+func (c *Config) Validate() error {
+	if c.Region == "" {
+		return errors.New("region is required")
+	}
+	return nil
 }
