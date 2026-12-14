@@ -7,6 +7,8 @@ import (
 	"github.com/aws/aws-msk-iam-sasl-signer-go/signer"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension"
 	"go.uber.org/zap"
@@ -29,7 +31,7 @@ func newAwsMskIamAuth(cfg *Config, logger *zap.Logger) *AwsMskIamAuth {
 }
 
 func (a *AwsMskIamAuth) Start(ctx context.Context, host component.Host) error {
-	credsProvider, err := a.loadAWSCredentialsProvider(ctx, a.cfg.Region)
+	credsProvider, err := a.loadAWSCredentialsProvider(ctx)
 	if err != nil {
 		return err
 	}
@@ -43,18 +45,39 @@ func (a *AwsMskIamAuth) Token(ctx context.Context) (*oauth2.Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &oauth2.Token{AccessToken: token, Expiry: time.UnixMilli(expiry)}, err
+	return &oauth2.Token{AccessToken: token, Expiry: time.UnixMilli(expiry)}, nil
 }
 
-func (a *AwsMskIamAuth) loadAWSCredentialsProvider(ctx context.Context, region string) (aws.CredentialsProvider, error) {
-	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsCacheOptions(func(o *aws.CredentialsCacheOptions) {
-			o.ExpiryWindow = time.Minute
-		}))
+func (a *AwsMskIamAuth) loadAWSCredentialsProvider(ctx context.Context) (aws.CredentialsProvider, error) {
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(a.cfg.Region),
+		awsconfig.WithCredentialsCacheOptions(setCredentialsCacheOptions))
 	if err != nil {
 		return nil, err
 	}
-	return awsCfg.Credentials, nil
+
+	role := a.cfg.AssumeRole
+	if role.ARN == "" {
+		return awsCfg.Credentials, nil
+	}
+
+	stsClient := sts.NewFromConfig(awsCfg, func(o *sts.Options) {
+		if role.STSRegion != "" {
+			o.Region = role.STSRegion
+		}
+	})
+	provider := stscreds.NewAssumeRoleProvider(stsClient, role.ARN, func(o *stscreds.AssumeRoleOptions) {
+		if role.SessionName != "" {
+			o.RoleSessionName = role.SessionName
+		}
+		if role.ExternalID != "" {
+			o.ExternalID = aws.String(role.ExternalID)
+		}
+	})
+	return aws.NewCredentialsCache(provider, setCredentialsCacheOptions), nil
+}
+
+func setCredentialsCacheOptions(o *aws.CredentialsCacheOptions) {
+	o.ExpiryWindow = time.Minute
 }
 
 func (a *AwsMskIamAuth) Shutdown(ctx context.Context) error {
