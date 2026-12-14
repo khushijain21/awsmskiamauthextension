@@ -60,10 +60,12 @@ func (a *AwsMskIamAuth) loadAWSCredentialsProvider(ctx context.Context) (aws.Cre
 		return awsCfg.Credentials, nil
 	}
 
+	stsRegion := role.STSRegion
+	if stsRegion == "" {
+		stsRegion = a.cfg.Region
+	}
 	stsClient := sts.NewFromConfig(awsCfg, func(o *sts.Options) {
-		if role.STSRegion != "" {
-			o.Region = role.STSRegion
-		}
+		o.Region = stsRegion
 	})
 	provider := stscreds.NewAssumeRoleProvider(stsClient, role.ARN, func(o *stscreds.AssumeRoleOptions) {
 		if role.SessionName != "" {

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/confmap"
 )
 
 func TestConfigValidate(t *testing.T) {
@@ -24,16 +25,16 @@ func TestConfigValidate(t *testing.T) {
 		{
 			name:    "invalid arn",
 			cfg:     Config{Region: "us-east-1", AssumeRole: AssumeRole{ARN: "not-an-arn"}},
-			wantErr: `invalid assume_role.arn "not-an-arn"`,
+			wantErr: `assume_role: invalid arn "not-an-arn"`,
 		},
 		{
 			name:    "assume role fields without arn",
 			cfg:     Config{Region: "us-east-1", AssumeRole: AssumeRole{SessionName: "otel"}},
-			wantErr: "assume_role.arn is required",
+			wantErr: "assume_role: arn is required",
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.cfg.Validate()
+			err := confmap.Validate(&tt.cfg)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 				return
